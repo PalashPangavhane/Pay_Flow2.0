@@ -1,0 +1,13 @@
+-- card: {{ entity.name }}
+DROP TABLE IF EXISTS {{ target_schema }}.card_{{ entity_snake }} CASCADE;
+CREATE TABLE {{ target_schema }}.card_{{ entity_snake }} AS
+SELECT
+    e.uid,
+    e.label,
+    {{ card_select_expr }} AS text
+FROM {{ target_schema }}.entity_{{ entity_snake }} e;
+
+ALTER TABLE {{ target_schema }}.card_{{ entity_snake }} ADD PRIMARY KEY (uid);
+CREATE INDEX card_{{ entity_snake }}_tsv_idx
+  ON {{ target_schema }}.card_{{ entity_snake }}
+  USING gin (to_tsvector('english', text));

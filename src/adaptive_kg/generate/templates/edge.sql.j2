@@ -1,0 +1,56 @@
+-- edge: {{ edge.name }} ({{ edge.from_entity }} -> {{ edge.to_entity }})
+DROP TABLE IF EXISTS {{ target_schema }}.edge_{{ edge_snake }} CASCADE;
+CREATE TABLE {{ target_schema }}.edge_{{ edge_snake }} AS
+SELECT DISTINCT
+    f.uid AS from_uid,
+    t.uid AS to_uid,
+    '{{ edge.name }}'::text AS label
+{%- if bridge_join %}
+-- BRIDGE edge: the from- and to-entities have NO direct FK between them; the
+-- relationship only CO-OCCURS in fact tables (a semantic dim<->dim link the propose
+-- pass couldn't realize — a plain join would be PK=PK and match 0 rows). UNION the
+-- (from_key, to_key) pairs across EVERY co-locating fact, then join both entities;
+-- DISTINCT collapses fan-out. One fact would under-cover (each covers a subset).
+FROM (
+{%- for bs in bridge_sources %}
+  {% if not loop.first %}UNION {% endif %}SELECT {{ edge.from_column | sql_ident }}::text AS _fk, {{ edge.to_column | sql_ident }}::text AS _tk FROM {{ fdw_local_schema }}.{{ bs | sql_ident }}
+{%- endfor %}
+) b
+JOIN {{ target_schema }}.entity_{{ from_entity_snake }} f
+  ON f.{{ edge.from_column | sql_ident }}::text = b._fk
+JOIN {{ target_schema }}.entity_{{ to_entity_snake }} t
+  ON t.{{ edge.to_column | sql_ident }}::text = b._tk
+{%- elif via_join %}
+-- JUNCTION edge: the FK columns live on a SEPARATE via/link table (M:N, e.g.
+-- Person→Batch via enrollments). Join both entities to the link by source_pk.
+FROM {{ fdw_local_schema }}.{{ via_table_short | sql_ident }} link
+JOIN {{ target_schema }}.entity_{{ from_entity_snake }} f
+  ON f.source_pk::text = link.{{ edge.from_column | sql_ident }}::text
+JOIN {{ target_schema }}.entity_{{ to_entity_snake }} t
+  ON t.source_pk::text = link.{{ edge.to_column | sql_ident }}::text
+{%- if edge.type_filter_column %}
+WHERE link.{{ edge.type_filter_column | sql_ident }}::text = '{{ edge.type_filter_value }}'
+{%- endif %}
+{%- else %}
+-- DIRECT edge: the FK is on the from-entity itself. Join entity-to-entity on the
+-- retained key columns (from_column = FK in the from entity, to_column = the
+-- referenced key in the to entity). No fan-out; handles PK-less BI fact tables.
+FROM {{ target_schema }}.entity_{{ from_entity_snake }} f
+JOIN {{ target_schema }}.entity_{{ to_entity_snake }} t
+{%- if from_col_array %}
+  -- array FK: the from-column is an array of to-keys → match with = ANY()
+  ON t.{{ edge.to_column | sql_ident }}::text = ANY(f.{{ edge.from_column | sql_ident }}::text[])
+{%- elif to_col_array %}
+  ON f.{{ edge.from_column | sql_ident }}::text = ANY(t.{{ edge.to_column | sql_ident }}::text[])
+{%- else %}
+  ON f.{{ edge.from_column | sql_ident }}::text = t.{{ edge.to_column | sql_ident }}::text
+{%- endif %}
+{%- if edge.type_filter_column %}
+WHERE f.{{ edge.type_filter_column | sql_ident }}::text = '{{ edge.type_filter_value }}'
+{%- endif %}
+{%- endif %};
+
+CREATE INDEX edge_{{ edge_snake }}_from_idx
+  ON {{ target_schema }}.edge_{{ edge_snake }} (from_uid);
+CREATE INDEX edge_{{ edge_snake }}_to_idx
+  ON {{ target_schema }}.edge_{{ edge_snake }} (to_uid);

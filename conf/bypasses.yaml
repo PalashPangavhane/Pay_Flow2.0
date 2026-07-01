@@ -1,0 +1,80 @@
+# L1 bypass cookbook — codified handlers for common messy-DB anti-patterns.
+#
+# Every rule:
+#   - is detection-only OR mutation-only OR both
+#   - records `(rule_id, entity_or_edge, action)` to the bypass report
+#   - is OPT-OUT (enabled: false to disable)
+#
+# Adding a new rule:
+#   1. Append a block here (name, action, optional params)
+#   2. Implement the matching `detect_<name>` / `apply_<name>` in bypasses/rules.py
+#   3. Done — engine auto-routes by name
+#
+# Reports go to: ontologies/<name>/bypasses.json
+
+bypasses:
+
+  # ─── PK / uid collisions ────────────────────────────────────────────
+  # When the LLM picks a "primary_key" that turns out to have duplicate
+  # values in the source data. Common on flat reporting tables (BVA,
+  # expense ledgers, anything dumped from a spreadsheet). Was the root
+  # cause of every mbtest materialize failure.
+  pk_not_unique:
+    enabled: true
+    action: synthetic_uid
+    # Detection runs a `SELECT count(*) - count(DISTINCT pk) FROM src`.
+    # Mark entity.uid_strategy="synthetic" → entity.sql.j2 generates
+    # sha256(label || pk || row_number()) instead of sha256(label || pk).
+
+  # ─── empty / tiny tables ────────────────────────────────────────────
+  # Tables with 0 rows shouldn't have entities. (training_blocked_budget
+  # in mbtest had the model generate an entity that materialize would fail on.)
+  empty_table:
+    enabled: true
+    action: skip_entity
+
+  # ─── composite primary keys ─────────────────────────────────────────
+  # Some LLMs (and some DBs) declare a comma-list as the primary_key.
+  # Our materialize template can't quote that as a single identifier.
+  # Action: take the FIRST component as the source_pk + flip to synthetic
+  # uid (the components are unlikely to be unique individually anyway).
+  # Surfaced on mbtest's Budget entity: "funder_id, project_id, ..."
+  composite_primary_key:
+    enabled: true
+    action: simplify_and_synthetic
+
+  # ─── audit / archive tables ─────────────────────────────────────────
+  # Tables named *_audit, *_log, *_history, *_archive, *_deleted — almost
+  # always operational metadata, not the KG. Skip unless the mission text
+  # explicitly mentions auditing.
+  audit_log_table:
+    enabled: true
+    action: skip_entity
+    name_regex: '_(audit|log|history|archive|deleted|tmp|temp|backup)(s)?$'
+    # If the mission contains any of these keywords, do NOT skip.
+    mission_overrides: [audit, compliance, history, archive]
+
+  # ─── disabled by default — keep here so the rule is discoverable ────
+
+  # Tables wider than N columns: split pass-2 design into multiple calls
+  # so the model doesn't truncate. Wide tables get their own LLM call; narrow
+  # tables share one. Implementation lives in multipass.py pass 2.
+  wide_table_split:
+    enabled: true
+    action: split_design
+    width_threshold: 50
+
+  # Cast unknown source-column types (PostGIS geography, hstore, custom
+  # domains, etc.) to text on FDW import. Implementation TODO — requires
+  # selective per-column CREATE FOREIGN TABLE.
+  unknown_column_type:
+    enabled: false
+    action: cast_to_text
+
+  # Exclude columns whose null_frac >= threshold from card templates.
+  # (They contain no information — typing them in the card just dilutes
+  # the embedding.) Implementation TODO.
+  high_null_column:
+    enabled: false
+    action: exclude_from_card
+    null_frac_threshold: 0.95

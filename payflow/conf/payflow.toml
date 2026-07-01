@@ -1,0 +1,90 @@
+# PayFlow v2 structural config. Secrets/DSNs live in .env.
+#
+# Every knob here is the "v2 of hardcoded": change fraud behaviour by editing
+# numbers, not by touching code. The generator + GNN read this at run time.
+# Remove a section to fall back to the in-code defaults in config.py.
+
+[paths]
+# Where PayFlow writes generated data, features, checkpoints.
+artifacts = "/workspace/payflow/artifacts"
+# adaptive-kg's ontologies dir (it writes ontologies/payflow/ here).
+adaptive_ontologies = "/workspace/adaptive-kg/ontologies"
+
+# ─── dataset scale ───────────────────────────────────────────────────────
+# Preset: "medium" (~100k accounts / ~1M txns / ~3% fraud).
+# Scale is separate from fraud behaviour so you can grow the data without
+# retuning the patterns.
+[scale]
+n_accounts          = 100000
+n_merchants         = 5000
+n_cards_per_account = [1, 2]
+n_beneficiaries_per_account = [0, 8]
+avg_txn_per_account = 10.0
+target_fraud_fraction = 0.03
+random_seed         = 42
+
+# ─── synthetic generator ──────────────────────────────────────────────────
+[synthetic.money]
+# Amount distributions in whole INR rupees.
+legit_mean = 8000.0
+legit_sigma = 12000.0
+legit_min = 100
+legit_max = 500000
+fraud_min = 50000
+fraud_max = 2000000
+
+[synthetic.geography]
+# Weighted toward IN (domestic), with a small overseas tail — cross-border
+# edges are a fraud signal.
+countries = ["IN", "IN", "IN", "IN", "AE", "SG", "GB", "US", "HK"]
+high_risk_countries = ["HK", "SG", "AE"]
+
+[synthetic.channels]
+imps = 0.45
+upi  = 0.30
+rtgs = 0.10
+neft = 0.10
+card = 0.05
+
+# ─── fraud patterns ───────────────────────────────────────────────────────
+# These four are the structural shapes the GraphSAGE model has to learn to
+# spot. Each injects a known topology + labels every node it touches, so the
+# GNN has clean ground truth.
+
+# Star topology: hub collects from many leaves, fans out (mule network).
+[synthetic.patterns.mule_ring]
+enabled     = true
+n_rings     = 350
+ring_size   = [5, 20]
+hub_benefit = 0.92
+window_hours = 48
+
+# Multi-hop pass-through (Carbanak-style) — amount decays each hop.
+[synthetic.patterns.layering_chain]
+enabled       = true
+n_chains      = 400
+chain_depth   = [4, 9]
+decay_per_hop = 0.93
+window_hours  = 72
+
+# Money loops back to its origin.
+[synthetic.patterns.cycle]
+enabled      = true
+n_cycles     = 200
+cycle_length = [3, 7]
+window_hours = 120
+
+# Structuring: many sub-threshold txns to one beneficiary (smurfing).
+[synthetic.patterns.smurfing]
+enabled      = true
+n_smurfs     = 600
+shards       = [8, 30]
+threshold    = 100000   # INR 1 lakh RBI reporting floor
+window_hours = 24
+
+# ─── Neo4j target (Part 3) ───────────────────────────────────────────────
+[neo4j]
+uri      = "bolt://127.0.0.1:7687"
+user     = "neo4j"
+password = "payflow"
+database = "neo4j"

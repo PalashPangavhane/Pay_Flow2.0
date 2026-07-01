@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+logs/*.jsonl
+ontologies/*.yaml
+ontologies/*/profile.json
+!ontologies/.gitkeep
+!logs/.gitkeep
+
+# datasets, artifacts, models — never commit (huge / regenerable)
+data/
+archive/
+payflow/artifacts/
+*.csv
+*.parquet
+*.pt

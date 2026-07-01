@@ -1,0 +1,49 @@
+-- entity: {{ entity.name }} ({{ entity.source_table }})  [uid_strategy={{ entity.uid_strategy }}]
+DROP TABLE IF EXISTS {{ target_schema }}.entity_{{ entity_snake }} CASCADE;
+{% if entity.uid_strategy == "synthetic" -%}
+-- synthetic uid: pk has duplicate values in source, so we mix in row_number()
+-- to guarantee uniqueness. Trade-off: re-materialize gives different uids
+-- (which is fine — uid is internal, never exposed to users).
+CREATE TABLE {{ target_schema }}.entity_{{ entity_snake }} AS
+WITH src AS (
+    SELECT *, row_number() OVER () AS _rn
+    FROM {{ fdw_local_schema }}.{{ source_table_short | sql_ident }}
+)
+SELECT
+    encode(sha256(
+      ('{{ entity.name }}:'
+       || COALESCE(({{ entity.primary_key | sql_ident }})::text, '')
+       || '|' || _rn::text
+      )::bytea
+    ), 'hex') AS uid,
+    {% if label_column %}COALESCE(NULLIF({{ label_column | sql_ident }}::text, ''), '{{ entity.name }}'){% else %}'{{ entity.name }}'::text{% endif %} AS label,
+    {{ entity.primary_key | sql_ident }} AS source_pk,
+    {%- for item in column_select %}
+    {{ item }}{% if not loop.last %},{% endif %}
+    {%- endfor %}
+FROM src{% if summary_row_filter %}
+-- drop embedded summary/grand-total rows (would double-count every SUM)
+WHERE {{ summary_row_filter }}{% endif %};
+{%- else -%}
+CREATE TABLE {{ target_schema }}.entity_{{ entity_snake }} AS
+SELECT
+    encode(sha256(('{{ entity.name }}:' || ({{ entity.primary_key | sql_ident }})::text)::bytea), 'hex') AS uid,
+    {% if label_column %}COALESCE(NULLIF({{ label_column | sql_ident }}::text, ''), '{{ entity.name }}'){% else %}'{{ entity.name }}'::text{% endif %} AS label,
+    {{ entity.primary_key | sql_ident }} AS source_pk,
+    {%- for item in column_select %}
+    {{ item }}{% if not loop.last %},{% endif %}
+    {%- endfor %}
+FROM {{ fdw_local_schema }}.{{ source_table_short | sql_ident }}
+WHERE {{ entity.primary_key | sql_ident }} IS NOT NULL{% if summary_row_filter %}
+  -- drop embedded summary/grand-total rows (would double-count every SUM)
+  AND {{ summary_row_filter }}{% endif %};
+{%- endif %}
+
+ALTER TABLE {{ target_schema }}.entity_{{ entity_snake }} ADD PRIMARY KEY (uid);
+CREATE INDEX entity_{{ entity_snake }}_source_pk_idx
+  ON {{ target_schema }}.entity_{{ entity_snake }} (source_pk);
+{%- for col in index_columns %}
+-- index on {{ col }}: a join / filter / group key (profile-detected kind)
+CREATE INDEX IF NOT EXISTS entity_{{ entity_snake }}_{{ col }}_idx
+  ON {{ target_schema }}.entity_{{ entity_snake }} ({{ col | sql_ident }});
+{%- endfor %}

@@ -1,0 +1,88 @@
+# kgbot configuration. Pseudo-mode works today (no GPU / no remote DB needed).
+# Flip [kg].mode = "remote" in Week 11 once your friend's whitelisted endpoints
+# are live.
+
+[project]
+name = "kgbot"
+env  = "dev"
+
+[llm]                                   # Nemotron-3-Super via SGLang (:8001, NVFP4).
+base_url = "http://127.0.0.1:8001/v1"   # OpenAI-compatible SGLang endpoint
+api_key  = "not-needed"                 # SGLang dev endpoint bearer token
+model    = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4"
+classifier_model = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4"
+num_ctx = 131072                        # 128K — matches the live SGLang --context-length=131072
+                                        # (relaunched 2026-06-23 on the RTX PRO 6000; max-running-
+                                        # requests=1, max-total-tokens=131072). Keep in sync if the
+                                        # server's context length changes.
+# Override per-run with env KGBOT_LLM_BASE_URL / KGBOT_MODEL /
+# KGBOT_CLASSIFIER_MODEL. If the LLM endpoint's key differs from the serving
+# API key, set KGBOT_LLM_API_KEY (it takes precedence over KGBOT_API_KEY).
+# (Was Ollama Nemotron @ :11434; now the shared SGLang endpoint.)
+
+[fuzzy]                                  # advisory layer on top of the gateway
+input_guard       = true                 # jailbreak/injection screen (fail-open)
+classifier        = true                 # smart scope/intent (fail-open to heuristic)
+output_guard_mode = "warn"               # warn | redact | off
+
+[cot]                                    # hybrid chain-of-thought monitor
+enabled = true                           # on flagged turns: reason ON + monitor the trace
+log     = "logs/cot.jsonl"               # audit of reasoning traces + verdicts
+
+# --- add-on features ------------------------------------------------------
+# Per-DB behaviour is driven by the SIGNED manifest (tunnels/banned/k_anon);
+# these are the global knobs. `kgbot onboard <db>` prints a per-DB feature
+# readiness report so a human confirms how each one applies to a new database.
+[features.cache]                         # tier + watermark-keyed turn cache
+enabled     = true                       # auto-invalidates when adaptive-kg rebuilds
+ttl_seconds = 900                        # L1 (hot) backstop for DBs without a freshness watermark
+max_entries = 512                        # L1 (hot, in-memory) capacity
+# Tiered cache (HelixDB/LMDB-inspired): L1 hot in-memory LRU + L2 warm persistent,
+# memory-mapped SQLite. L2 survives restarts + is shared across processes ("overall").
+backend        = "tiered"                # memory | tiered
+# path         = "~/.cache/kgbot/turncache.db"   # L2 file (default shown)
+l2_max_entries = 20000                   # L2 (persistent) capacity
+l2_ttl_seconds = 86400                   # L2 TTL (wall-clock; durable backstop)
+
+[features.agent]                         # tool-calling loop (gateway tunnels as tools)
+enabled   = false                        # opt-in; classify->track stays the default router
+max_steps = 4                            # hard, code-enforced step budget per turn
+
+[features.memory]                        # KG-anchored, tier-tagged working memory
+enabled   = true
+max_items = 24                           # entities remembered per session
+
+[features.context]                       # relevant-table selection for text-to-SQL
+enabled         = false                  # enable once a DB's schema is too large to inline
+table_threshold = 40                     # below this many tables, inline the whole schema
+
+[sidecars]
+reasonshield_url = "http://localhost:8002/v1"   # CoT monitor (Week 10)
+embeddings_url   = "http://127.0.0.1:11434"      # BGE-M3 via Ollama (/api/embed). NOT the LLM (:8001).
+card_search      = "hybrid"                       # lexical | vector | hybrid — ON (cards embedded; safe lexical fallback)
+# Card search mode + embedder (overridable per-run). Default is LEXICAL (zero
+# storage). vector/hybrid are OPT-IN — row embeddings cost ~14KB/row (tens of GB
+# for a full KG), so embed only specific small high-value tables with
+# `akg embed <db> --tables card_x` and then set the flag:
+#   KGBOT_CARD_SEARCH=lexical|vector|hybrid   (default lexical; vector/hybrid
+#     fall back to lexical when a KG isn't embedded or the embedder is down)
+#   KGBOT_EMBEDDINGS_URL   (default http://127.0.0.1:11434 — Ollama /api/embed)
+#   KGBOT_EMBEDDINGS_MODEL (default bge-m3 — MUST match the model `akg embed` used)
+
+[kg]
+mode            = "pseudo"               # pseudo | remote  (override per-run: KGBOT_KG_MODE)
+ontologies_root = "/workspace/adaptive-kg/ontologies"   # backs the pseudopoints
+# Friend's KG = local Postgres cluster (per KGBOT_CONTRACT.md). To serve real
+# data: KGBOT_KG_MODE=remote KGBOT_REMOTE_URL="postgresql://postgres@127.0.0.1:5433/kg_target"
+remote_url      = "postgresql://postgres@127.0.0.1:5433/kg_target"
+dbs            = ["mydb"]  # DBs to serve
+
+[guardrails]
+dir               = "kgbot/guardrails"   # where signed manifests live
+default_row_limit = 1000
+default_timeout_ms = 30000
+default_k_anon    = 5
+
+[signing]
+key_env = "KGBOT_SIGNING_KEY"            # HMAC key from env (preferred)
+dev_key = "dev-insecure-key-change-me"   # fallback for local dev only

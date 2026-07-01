@@ -1,0 +1,51 @@
+mission: "Track end-to-end movement of funds between accounts to detect fraudulent mobile-money transfers and cash-outs; core entities are Account (the actors) and Transaction (the fund-flow edges)."
+entities:
+  - name: Account
+    source_table: public.account
+    primary_key: account_id
+    natural_keys: []
+    pii_columns:
+      - customer_name
+    description: "A mobile-money wallet / account holder that can send or receive funds."
+    card_template: |
+      Account {account_id} is a {account_type} registered in {country} (KYC: {kyc_status}), opened on {opened_at}.
+      Its fraud flag is {is_fraud}, where 1 indicates the account has been linked to fraud.
+      Use this entity when looking up an actor by name or tracing who funds flowed to/from.
+  - name: Transaction
+    source_table: public.transaction
+    primary_key: transaction_id
+    natural_keys: []
+    pii_columns: []
+    description: "A single fund movement between two accounts, optionally via a merchant."
+    card_template: |
+      Transaction {transaction_id} moved {amount} via the {channel} channel on {created_at}; its fraud flag is {is_fraud}.
+      When {is_fraud}=1 it was tagged with pattern {fraud_pattern}; {merchant_id} is null for plain wallet-to-wallet transfers.
+      This row is the substrate for SENT_TO edges between accounts.
+  - name: Merchant
+    source_table: public.merchant
+    primary_key: merchant_id
+    natural_keys:
+      - name
+    pii_columns:
+      - name
+    description: "A merchant counterparty that can receive funds via a transaction."
+    card_template: |
+      Merchant {merchant_id} ({name}) operates in category {category} in {country}, created {created_at}.
+      Its risk tier is {risk_tier}, useful when assessing whether cash-outs to it are suspicious.
+edges:
+  - name: SENT_TO
+    from_entity: Account
+    to_entity: Account
+    via_table: public.transaction
+    from_column: from_account_id
+    to_column: to_account_id
+    description: "Funds were sent from one Account to another Account through a Transaction; supports 'trace funds from account X'."
+  - name: PAID_TO
+    from_entity: Account
+    to_entity: Merchant
+    via_table: public.transaction
+    from_column: from_account_id
+    to_column: merchant_id
+    description: "An Account paid a Merchant via a Transaction (e.g., card or POS cash-out)."
+notes: |
+  I kept the ontology tight around the mission: Account and Transaction are the two anchor entities, with Merchant added because it carries risk_tier and receives a real share of payments (channel='card', non-null merchant_id). Card and Beneficiary were intentionally omitted as entities — Card is peripheral peripheral account metadata and Beneficiary is a thin many-to-many link table (account_id <-> counterparty_account_id) better expressed, if needed later, as an additional SAVED_BENEFICIARY edge rather than a first-class entity. The SENT_TO edge is the primary graph relation for fund tracing and is modeled directly off public.transaction so that amount, channel, and is_fraud remain queryable on the edge's underlying row. Every requested attribute (Account.is_fraud, Transaction.amount/channel/is_fraud) is preserved on the source-table card templates, and PII columns (customer_name, merchant.name) are flagged.

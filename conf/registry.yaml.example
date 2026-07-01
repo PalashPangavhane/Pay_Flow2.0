@@ -1,0 +1,14 @@
+# Per-DB registration. `akg register` writes here.
+# Each entry produces an AKG schema `akg_<name>` in the local PG cluster.
+
+dbs:
+  - name: magicbus
+    description: "Magic Bus reports DB — youth livelihood / training / placement"
+    # For a remote source: postgresql://<user>:<password>@<host>:5432/<db>
+    # Recommended: `akg snapshot magicbus` first, then point dsn at the local mirror.
+    dsn: "postgresql://postgres@127.0.0.1:5433/reports_local"
+    source_schema: public
+    # Where the generated KG lands locally. `same_cluster` mode uses this schema
+    # in the cluster pointed to by AKG_PG_DSN.
+    target_db: magicbus_kg
+    target_schema_prefix: akg

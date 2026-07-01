@@ -1,0 +1,138 @@
+db: paysim
+schema: akg_paysim
+tunnels:
+- sql
+- semantic
+- graph
+- metadata
+- freshness
+banned:
+  '0':
+  - customer_name
+  - nickname
+  - name
+  '1':
+  - nickname
+  '2': []
+banned_qualified: {}
+domain:
+  account_id:
+    kind: numeric
+    min: 1
+    max: 12
+  customer_name:
+    kind: enum
+    values:
+    - (paysim)
+  account_type:
+    kind: enum
+    values:
+    - wallet
+  kyc_status:
+    kind: enum
+    values:
+    - full
+  is_fraud:
+    kind: numeric
+    min: 0
+    max: 1
+  transaction_id:
+    kind: numeric
+    min: 1
+    max: 12
+  from_account_id:
+    kind: numeric
+    min: 1
+    max: 16
+  to_account_id:
+    kind: numeric
+    min: 3
+    max: 73
+  amount:
+    kind: numeric
+    min: 5697
+    max: 554884
+  channel:
+    kind: enum
+    values:
+    - card
+    - imps
+    - rtgs
+    - upi
+  fraud_pattern:
+    kind: enum
+    values:
+    - ''
+    - paysim_fraud
+default_k_anon: 5
+k_anon: {}
+row_limit: 1000
+timeout_ms: 30000
+filter_inject: {}
+scope_vocab:
+- account
+- account_id
+- account_type
+- added_at
+- amount
+- beneficiary
+- beneficiary_id
+- card
+- card_id
+- card_type
+- category
+- channel
+- counterparty_account_id
+- country
+- created_at
+- customer_name
+- fraud_pattern
+- from_account_id
+- is_fraud
+- issued_at
+- kyc_status
+- merchant
+- merchant_id
+- name
+- nickname
+- opened_at
+- paysim
+- risk_tier
+- status
+- to_account_id
+- transaction
+- transaction_id
+evidence:
+  account.customer_name:
+    kind: name
+    confidence: 0.9
+    type: text
+    ai_min_tier: 1
+    sample_values:
+    - (paysim)
+    suspected_false_positive: false
+  merchant.name:
+    kind: name
+    confidence: 0.9
+    type: text
+    ai_min_tier: 1
+    sample_values: []
+    suspected_false_positive: false
+pii_policy:
+  customer_name:
+    min_tier: 1
+    ai: 1
+    why: name — personal name/label
+    conf: 0.9
+  nickname:
+    min_tier: 2
+    ai: 2
+    why: looks sensitive — AI did not flag (review)
+    conf: 0.0
+  name:
+    min_tier: 1
+    ai: 1
+    why: name — personal name/label
+    conf: 0.9
+disabled_tables: []
+signature: 34af2ded44522ad06133a378b8d3a616df9fc4ae5e327d75e87d1c4db1c206cf

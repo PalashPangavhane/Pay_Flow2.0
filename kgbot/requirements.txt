@@ -1,0 +1,8 @@
+# kgbot runtime deps. Install into whatever env you run kgbot from:
+#   uv pip install -r requirements.txt          (uv-managed venv, e.g. adaptive-kg)
+#   pip install -r requirements.txt             (plain venv)
+pyyaml>=6
+sqlglot>=25
+psycopg>=3        # only needed for the real Postgres backend ([kg].mode=remote)
+fastapi>=0.110    # only needed for the HTTP API (kgbot.serving.api)
+uvicorn>=0.27     # ASGI server for the HTTP API

@@ -1,0 +1,46 @@
+[project]
+name = "payflow"
+version = "0.1.0"
+description = "PayFlow v2 — adaptive knowledge-graph + GraphSAGE fund-flow fraud intelligence"
+requires-python = ">=3.12"
+dependencies = [
+  # CLI + config (mirrors adaptive-kg's stack)
+  "click>=8.1",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.4",
+  "pyyaml>=6.0",
+  "rich>=13.7",
+  # Data + math (Part 1: synthetic generation)
+  "polars>=1.0",
+  "numpy>=1.26",
+]
+
+[dependency-groups]
+# Graph DB + GNN deps land in later parts, grouped so Part 1 stays lightweight.
+# Install a group with: uv pip install --group <name>  (or uv sync --group <name>)
+graph = [
+  "neo4j>=5.20",          # Part 3: Neo4j sync
+]
+server = [
+  "fastapi>=0.110",       # UI backend API layer
+  "uvicorn[standard]>=0.29",
+]
+gnn = [
+  "torch>=2.2",           # Part 5: GraphSAGE training
+  "torch-geometric>=2.5",
+  "scikit-learn>=1.4",    # Part 5: ROC-AUC / PR-AUC metrics
+]
+dev = [
+  "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/payflow"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

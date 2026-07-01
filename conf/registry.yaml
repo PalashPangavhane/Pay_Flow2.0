@@ -1,0 +1,20 @@
+dbs:
+- name: magicbus
+  description: "Magic Bus reports DB \u2014 youth livelihood / training / placement"
+  dsn: postgresql://postgres@127.0.0.1:5433/reports_local
+  source_schema: public
+  target_db: magicbus_kg
+  target_schema_prefix: akg
+- name: ibm_aml
+  description: "IBM AML synthetic transactions (HI-Small) \u2014 money-laundering\
+    \ fund flows"
+  dsn: postgresql://postgres@127.0.0.1:5435/ibm_aml
+  source_schema: public
+  target_db: ibm_aml_kg
+  target_schema_prefix: akg
+- name: paysim
+  description: "PaySim mobile-money transactions \u2014 fraud transfers/cash-outs"
+  dsn: postgresql://postgres@127.0.0.1:5435/paysim
+  source_schema: public
+  target_db: paysim_kg
+  target_schema_prefix: akg

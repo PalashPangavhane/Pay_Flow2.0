@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+# Signed manifests are environment-specific; keep drafts out of git by default.
+kgbot/guardrails/*.draft.yaml
+# Runtime logs (CoT reasoning traces, audit) — ephemeral, not for git.
+logs/

@@ -1,0 +1,131 @@
+# Structural config for adaptive-kg. Secrets/DSNs live in .env and conf/registry.yaml.
+
+[paths]
+root       = "/workspace/adaptive-kg"
+ontologies = "/workspace/adaptive-kg/ontologies"
+logs       = "/workspace/adaptive-kg/logs"
+templates  = "/workspace/adaptive-kg/src/adaptive_kg/generate/templates"
+
+# Where adaptive-kg stores the generated KG for each registered DB.
+# Default: same PG cluster as the source. The KG lives in a per-DB schema
+# `akg_<name>` so multiple registered DBs share one Postgres instance.
+[kg_target]
+mode = "same_cluster"   # same_cluster | separate_cluster (TODO)
+
+[llm]
+# Default model — used by anything that doesn't pick a stage-specific override.
+# The model is one config knob, by design. Swap to Claude/GPT via OpenAI-compat
+# by changing base_url + api_key + model.
+base_url    = "http://127.0.0.1:8001/v1"
+api_key     = "not-needed"
+model       = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4"
+max_tokens  = 8192
+temperature = 0.2
+timeout_s   = 600
+
+# Per-stage model overrides. Each stage falls back to [llm].model if its
+# `model` field is missing. Tune per-stage budgets to match each call's needs.
+[llm.ingest]
+# Used by: discover, propose (all 7 passes), validate, generator.
+# NVIDIA Nemotron-3 Super 120B A12B NVFP4 is the single shared workspace base
+# model for KG generation, chat, SQL, and routing. It is served by SGLang with a
+# 262144-token configured context window and FP8 KV cache.
+model       = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4"
+max_tokens  = 16000
+temperature = 0.2
+
+[llm.chat]
+# Used by: the user-facing answer synthesizer.
+model       = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4"
+max_tokens  = 4000
+temperature = 0.2
+
+[llm.sql]
+# Used by: text-to-SQL only.
+model       = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4"
+max_tokens  = 24000
+temperature = 0.1
+
+[llm.route]
+# Used by: intent router only. One-word output ("sql"/"rag"/"hybrid").
+model       = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4"
+max_tokens  = 256
+temperature = 0.0
+
+# ─── Per-pass overrides ────────────────────────────────────────────────
+# Tune each pass's temperature + thinking-mode independently. Resolution:
+#   [llm.<pass>].<field>  →  [llm.ingest].<field>  →  [llm].<field>
+#
+# Thinking mode: when `thinking = true`, the client prepends a private-planning
+# directive to the system prompt. It must not expose private chain-of-thought.
+
+[llm.module_triage]
+# Clustering tables into modules — deterministic, no speculation needed.
+temperature = 0.1
+thinking    = false
+
+[llm.module_entities]
+# Designing entities — need consistent JSON, light reinterpretation OK.
+temperature = 0.2
+thinking    = false
+
+[llm.edge_discovery]
+# Inferring relationships across entities — REQUIRES speculation. This is
+# where T=0.2 + no private planning can become too conservative. T=0.7 plus
+# the planning directive lets the primary model reason about semantic relationships
+# (Enrollment-for-Student even without an explicit FK constraint).
+temperature = 0.7
+thinking    = true
+max_tokens  = 24000
+
+[llm.naming_normalize]
+# Canonical rename map — pure mechanical, deterministic.
+temperature = 0.0
+thinking    = false
+
+[llm.coverage_critique]
+# Looking for missed tables — needs the model to be willing to flag gaps.
+# Moderate temp + private planning encourages it to second-guess pass 2.
+temperature = 0.5
+thinking    = true
+
+[llm.gold_coverage]
+# Checking proposed ontology vs real questions — needs careful per-question
+# analysis. Moderate temp keeps it from rubber-stamping.
+temperature = 0.4
+thinking    = true
+
+[llm.repair]
+# Fixing validator errors — surgical edits only, low temp.
+temperature = 0.2
+thinking    = false
+
+[llm.dossier_gen]
+# Writing per-entity briefings (pass 8). Needs a little freedom to phrase the
+# "what it represents" + typical-questions sections naturally, but must stay
+# grounded in the given columns/edges — moderate temp, thinking on so it can
+# reason about which columns matter and which are query pitfalls.
+temperature = 0.4
+thinking    = true
+max_tokens  = 16000
+
+[discover]
+sample_rows_per_table = 5
+max_value_samples     = 12
+# A column is flagged "high-cardinality" if distinct/non_null >= this ratio.
+high_cardinality_threshold = 0.9
+
+[ontology]
+# Acceptance gates for the deterministic validator before materialization.
+require_pk_for_entities = true
+max_orphan_edge_ratio   = 0.02
+require_pii_review      = true
+
+[chat]
+# How many cards to retrieve per question, total across selected DBs.
+top_k        = 8
+# Whether the chat REPL streams reasoning to the screen or hides it.
+show_reasoning = false
+# JSONL file where every user question + retrieved cards + answer is logged.
+# This file IS the gold set we evaluate against.
+gold_log     = "/workspace/adaptive-kg/logs/gold_log.jsonl"

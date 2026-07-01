@@ -1,0 +1,61 @@
+mission: Track end-to-end movement of funds between bank accounts to detect money
+  laundering, modeling Accounts as actors and Transactions as fund-flow edges, with
+  full retention of fraud attributes.
+entities:
+- name: Account
+  source_table: public.account
+  primary_key: account_id
+  natural_keys: []
+  pii_columns:
+  - customer_name
+  description: A bank account that can send or receive funds; the primary actor in
+    the AML graph.
+  card_template: 'Bank account {{ account_id }} held by {{ customer_name }} is a {{
+    account_type }} account registered in country {{ country }} with KYC status {{
+    kyc_status }}. It was opened on {{ opened_at }}. Fraud flag on this account is
+    {{ is_fraud }} (1 indicates a flagged/laundering account). Use this entity when
+    looking up accounts by id, country, type, KYC status, or fraud flag, or when tracing
+    fund flows in and out of it.
+
+    '
+  dossier: ''
+  uid_strategy: pk
+- name: Transaction
+  source_table: public.transaction
+  primary_key: transaction_id
+  natural_keys: []
+  pii_columns: []
+  description: A single fund movement between two accounts, optionally via a merchant;
+    the edge that carries amount, channel, and fraud signal.
+  card_template: 'Transaction {{ transaction_id }} moved {{ amount }} from account
+    {{ from_account_id }} to account {{ to_account_id }} via the {{ channel }} payment
+    channel on {{ created_at }}. Its fraud flag is {{ is_fraud }} and, when applicable,
+    the laundering pattern is {{ fraud_pattern }}. If {{ merchant_id }} is set, the
+    payment was made to that merchant. Use this entity to inspect individual transfers,
+    summarize volumes by channel, or filter suspicious flows.
+
+    '
+  dossier: ''
+  uid_strategy: pk
+edges:
+- name: SENT_TO
+  from_entity: Account
+  to_entity: Account
+  via_table: public.transaction
+  from_column: from_account_id
+  to_column: to_account_id
+  description: The sending account transferred funds to the receiving account via
+    a transaction; the core fund-flow edge of the AML graph.
+  type_filter_column: ''
+  type_filter_value: ''
+graph_paths: []
+notes: 'Account and Transaction are the central pair per the mission: Accounts are
+  the nodes and Transactions form SENT_TO edges between them, preserving is_fraud
+  on both. Merchant is included as a secondary entity because its risk_tier directly
+  supports ''high-risk sources'' questions and because transactions can reference
+  a merchant via PAID_MERCHANT. The beneficiary and card tables were intentionally
+  not modeled as entities: beneficiary is essentially a saved-account-to-counterparty
+  link with no fund movement semantics (it would duplicate SENT_TO''s intent), and
+  card is descriptive account metadata not needed for end-to-end fund tracing. If
+  future questions require card spending breakdowns or beneficiary-network analysis,
+  those can be added as additional edges without restructuring the core ontology.'
